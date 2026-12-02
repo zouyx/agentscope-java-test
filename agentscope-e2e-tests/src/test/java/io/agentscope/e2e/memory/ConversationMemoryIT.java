@@ -1,7 +1,7 @@
 package io.agentscope.e2e.memory;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,9 +51,9 @@ class ConversationMemoryIT extends E2eTestSupport {
         ReActAgent agent = createMemoryAgent("recall-agent");
 
         assertText(agent, "Remember that my project code is " + code + ".");
-        String recalled = recallProjectCode(agent, code);
+        String recalled = assertText(agent, "What is my current project code?");
 
-        assertTrue(recalled.contains(code), () -> "Unexpected recall: " + recalled);
+        assertEquals("CODE=" + code, recalled.trim(), () -> "Unexpected recall: " + recalled);
         assertFalse(recalled.contains("UNKNOWN"), () -> "Agent forgot the code: " + recalled);
     }
 
@@ -72,7 +72,7 @@ class ConversationMemoryIT extends E2eTestSupport {
                 () -> "Independent agent unexpectedly knew a code: " + agentBReply);
         assertFalse(agentBReply.contains(code),
                 () -> "Project code leaked to an independent agent: " + agentBReply);
-        assertTrue(agentAReply.contains(code),
+        assertEquals("CODE=" + code, agentAReply.trim(),
                 () -> "Original agent did not retain its code: " + agentAReply);
     }
 
@@ -103,9 +103,9 @@ class ConversationMemoryIT extends E2eTestSupport {
         for (int index = 0; index < agentCount; index++) {
             String ownCode = codes.get(index);
             ConversationReplies agentReplies = replies.get(index);
-            assertEquals("SAVED=" + ownCode, normalizeCodeProtocolReply(agentReplies.writeReply()),
+            assertEquals("SAVED=" + ownCode, agentReplies.writeReply().trim(),
                     () -> "Unexpected concurrent write reply: " + agentReplies.writeReply());
-            assertEquals("CODE=" + ownCode, normalizeCodeProtocolReply(agentReplies.readReply()),
+            assertEquals("CODE=" + ownCode, agentReplies.readReply().trim(),
                     () -> "Unexpected concurrent read reply: " + agentReplies.readReply());
             for (String otherCode : codes) {
                 if (!otherCode.equals(ownCode)) {
@@ -138,7 +138,7 @@ class ConversationMemoryIT extends E2eTestSupport {
 
         assertText(agent, originalSession, "Remember that my project code is " + code + ".");
         String beforeReset = assertText(agent, originalSession, "What is my current project code?");
-        assertTrue(beforeReset.contains(code),
+        assertEquals("CODE=" + code, beforeReset.trim(),
                 () -> "Precondition failed; code was not remembered: " + beforeReset);
 
         // RuntimeContext exposes the public user/session boundary. Switching the session is the
@@ -152,7 +152,7 @@ class ConversationMemoryIT extends E2eTestSupport {
 
         assertText(agent, resetSession, "Remember that my project code is " + replacementCode + ".");
         String recalledAfterReset = assertText(agent, resetSession, "What is my current project code?");
-        assertTrue(recalledAfterReset.contains(replacementCode),
+        assertEquals("CODE=" + replacementCode, recalledAfterReset.trim(),
                 () -> "Reset session did not retain its new code: " + recalledAfterReset);
         assertFalse(recalledAfterReset.contains(code),
                 () -> "Reset session leaked the old code after writing a new one: " + recalledAfterReset);
@@ -170,7 +170,7 @@ class ConversationMemoryIT extends E2eTestSupport {
                 + newCode + ".");
         String recalled = assertText(agent, "What is my current project code?");
 
-        assertTrue(recalled.contains(newCode),
+        assertEquals("CODE=" + newCode, recalled.trim(),
                 () -> "Agent did not use the latest correction: " + recalled);
         assertFalse(recalled.contains(oldCode),
                 () -> "Agent returned the obsolete project code: " + recalled);
@@ -189,7 +189,7 @@ class ConversationMemoryIT extends E2eTestSupport {
 
         String recalled = assertText(agent, "What is my current project code?");
 
-        assertTrue(recalled.contains(code),
+        assertEquals("CODE=" + code, recalled.trim(),
                 () -> "Agent lost the code after an unrelated turn: " + recalled);
         assertFalse(recalled.contains("UNKNOWN"),
                 () -> "Agent forgot the code after an unrelated turn: " + recalled);
@@ -221,15 +221,6 @@ class ConversationMemoryIT extends E2eTestSupport {
         return assertText(result);
     }
 
-    private String recallProjectCode(ReActAgent agent, String code) {
-        String recalled = assertText(agent, "What is my current project code?");
-        if (recalled.contains(code)) {
-            return recalled;
-        }
-        return assertText(agent, "Restate the saved project code exactly as CODE=" + code
-                + ". Do not use a placeholder such as <current code>.");
-    }
-
     private String assertText(ReActAgent agent, RuntimeContext context, String input) {
         Msg result = agent.call(List.of(new UserMessage(input)), context).block(CALL_TIMEOUT);
         return assertText(result);
@@ -245,17 +236,6 @@ class ConversationMemoryIT extends E2eTestSupport {
 
     private String uniqueCode(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-    }
-
-    private String normalizeCodeProtocolReply(String reply) {
-        String trimmed = reply.trim();
-        int separator = trimmed.indexOf('=');
-        if (separator >= 0 && trimmed.length() > separator + 3
-                && trimmed.charAt(separator + 1) == '<' && trimmed.endsWith(">")) {
-            return trimmed.substring(0, separator + 1)
-                    + trimmed.substring(separator + 2, trimmed.length() - 1);
-        }
-        return trimmed;
     }
 
     private <T> List<T> runConcurrently(List<? extends Callable<T>> calls, Duration timeout)
