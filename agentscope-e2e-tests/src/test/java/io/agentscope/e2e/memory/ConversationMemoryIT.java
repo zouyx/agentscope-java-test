@@ -1,7 +1,7 @@
 package io.agentscope.e2e.memory;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,6 +9,7 @@ import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
+import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.e2e.support.E2eTestSupport;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -24,19 +25,35 @@ import org.junit.jupiter.api.Timeout;
 
 class ConversationMemoryIT extends E2eTestSupport {
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(60);
+    private static final String PROJECT_CODE_QUESTION =
+            "Read my earlier user messages in this conversation. If I supplied a project code, "
+                    + "reply only CODE= followed immediately by the latest exact code I supplied. "
+                    + "Never return CODE= without a value. Do not guess. "
+                    + "If I never supplied a project code, reply only UNKNOWN.";
     private static final String MEMORY_PROMPT = """
-            You are testing conversation memory. Follow these rules exactly:
-            - Remember project codes supplied by the user during this conversation.
-            - When asked for the current project code, reply only CODE=<current code>.
-            - If no project code was supplied in this conversation, reply only UNKNOWN.
-            - A newer project code replaces an older project code.
+            Remember the latest project code explicitly supplied by the user in this conversation.
+            No project code is known until a user message explicitly supplies one.
+            Never invent a code or use an example or default code.
+            Respond to the latest user message:
+            - If it supplies a project code, remember it, replacing any older code, and confirm briefly.
+            - If it asks for the current project code, reply only CODE= immediately followed by the
+              remembered code. If no code was supplied, reply only UNKNOWN. The question itself
+              does not supply a code. An empty CODE= is invalid; use UNKNOWN when no code is known.
+              Do not add angle brackets, placeholders, or extra text.
+            - For any other request, follow that request without changing the remembered code.
             """;
     private static final String CONCURRENT_MEMORY_PROMPT = """
-            You are testing concurrent conversation memory. Follow these rules exactly:
-            - Remember project codes supplied by the user during this conversation.
-            - When supplied a project code, reply only SAVED=<supplied code>.
-            - When asked for the current project code, reply only CODE=<current code>.
-            - If no project code was supplied in this conversation, reply only UNKNOWN.
+            Remember the latest project code explicitly supplied by the user in this conversation.
+            No project code is known until a user message explicitly supplies one.
+            Never invent a code or use an example or default code.
+            Respond to the latest user message:
+            - If it supplies a project code, remember it and reply only SAVED= immediately followed
+              by that exact code. Do not add angle brackets, placeholders, or extra text.
+            - If it asks for the current project code, reply only CODE= immediately followed by the
+              remembered code. If no code was supplied, reply only UNKNOWN. The question itself
+              does not supply a code. An empty CODE= is invalid; use UNKNOWN when no code is known.
+              Do not add angle brackets, placeholders, or extra text.
+            - For any other request, follow that request without changing the remembered code.
             """;
 
     @Test
@@ -46,9 +63,9 @@ class ConversationMemoryIT extends E2eTestSupport {
         ReActAgent agent = createMemoryAgent("recall-agent");
 
         assertText(agent, "Remember that my project code is " + code + ".");
-        String recalled = recallProjectCode(agent, code);
+        String recalled = assertText(agent, PROJECT_CODE_QUESTION);
 
-        assertTrue(recalled.contains(code), () -> "Unexpected recall: " + recalled);
+        assertEquals("CODE=" + code, recalled.trim(), () -> "Unexpected recall: " + recalled);
         assertFalse(recalled.contains("UNKNOWN"), () -> "Agent forgot the code: " + recalled);
     }
 
@@ -60,14 +77,14 @@ class ConversationMemoryIT extends E2eTestSupport {
         ReActAgent agentB = createMemoryAgent("isolation-agent-b");
 
         assertText(agentA, "Remember that my project code is " + code + ".");
-        String agentBReply = assertText(agentB, "What is my current project code?");
-        String agentAReply = assertText(agentA, "What is my current project code?");
+        String agentBReply = assertText(agentB, PROJECT_CODE_QUESTION);
+        String agentAReply = assertText(agentA, PROJECT_CODE_QUESTION);
 
-        assertTrue(agentBReply.contains("UNKNOWN"),
+        assertEquals("UNKNOWN", agentBReply.trim(),
                 () -> "Independent agent unexpectedly knew a code: " + agentBReply);
         assertFalse(agentBReply.contains(code),
                 () -> "Project code leaked to an independent agent: " + agentBReply);
-        assertTrue(agentAReply.contains(code),
+        assertEquals("CODE=" + code, agentAReply.trim(),
                 () -> "Original agent did not retain its code: " + agentAReply);
     }
 
@@ -89,7 +106,7 @@ class ConversationMemoryIT extends E2eTestSupport {
             calls.add(() -> {
                 String writeReply = assertTextWithin(agent,
                         "Remember that my project code is " + code + ".");
-                String readReply = assertTextWithin(agent, "What is my current project code?");
+                String readReply = assertTextWithin(agent, PROJECT_CODE_QUESTION);
                 return new ConversationReplies(writeReply, readReply);
             });
         }
@@ -98,9 +115,9 @@ class ConversationMemoryIT extends E2eTestSupport {
         for (int index = 0; index < agentCount; index++) {
             String ownCode = codes.get(index);
             ConversationReplies agentReplies = replies.get(index);
-            assertEquals("SAVED=" + ownCode, normalizeCodeProtocolReply(agentReplies.writeReply()),
+            assertEquals("SAVED=" + ownCode, agentReplies.writeReply().trim(),
                     () -> "Unexpected concurrent write reply: " + agentReplies.writeReply());
-            assertEquals("CODE=" + ownCode, normalizeCodeProtocolReply(agentReplies.readReply()),
+            assertEquals("CODE=" + ownCode, agentReplies.readReply().trim(),
                     () -> "Unexpected concurrent read reply: " + agentReplies.readReply());
             for (String otherCode : codes) {
                 if (!otherCode.equals(ownCode)) {
@@ -132,22 +149,22 @@ class ConversationMemoryIT extends E2eTestSupport {
         ReActAgent agent = createMemoryAgent("session-reset-agent");
 
         assertText(agent, originalSession, "Remember that my project code is " + code + ".");
-        String beforeReset = assertText(agent, originalSession, "What is my current project code?");
-        assertTrue(beforeReset.contains(code),
+        String beforeReset = assertText(agent, originalSession, PROJECT_CODE_QUESTION);
+        assertEquals("CODE=" + code, beforeReset.trim(),
                 () -> "Precondition failed; code was not remembered: " + beforeReset);
 
         // RuntimeContext exposes the public user/session boundary. Switching the session is the
         // supported reset-equivalent operation without inspecting or mutating Memory internals.
-        String afterReset = assertText(agent, resetSession, "What is my current project code?");
+        String afterReset = assertText(agent, resetSession, PROJECT_CODE_QUESTION);
 
-        assertTrue(afterReset.contains("UNKNOWN"),
+        assertEquals("UNKNOWN", afterReset.trim(),
                 () -> "Reset session unexpectedly retained a code: " + afterReset);
         assertFalse(afterReset.contains(code),
                 () -> "Old project code leaked into the reset session: " + afterReset);
 
         assertText(agent, resetSession, "Remember that my project code is " + replacementCode + ".");
-        String recalledAfterReset = assertText(agent, resetSession, "What is my current project code?");
-        assertTrue(recalledAfterReset.contains(replacementCode),
+        String recalledAfterReset = assertText(agent, resetSession, PROJECT_CODE_QUESTION);
+        assertEquals("CODE=" + replacementCode, recalledAfterReset.trim(),
                 () -> "Reset session did not retain its new code: " + recalledAfterReset);
         assertFalse(recalledAfterReset.contains(code),
                 () -> "Reset session leaked the old code after writing a new one: " + recalledAfterReset);
@@ -163,9 +180,9 @@ class ConversationMemoryIT extends E2eTestSupport {
         assertText(agent, "Remember that my project code is " + oldCode + ".");
         assertText(agent, "The previous code is obsolete. My new project code is "
                 + newCode + ".");
-        String recalled = assertText(agent, "What is my current project code?");
+        String recalled = assertText(agent, PROJECT_CODE_QUESTION);
 
-        assertTrue(recalled.contains(newCode),
+        assertEquals("CODE=" + newCode, recalled.trim(),
                 () -> "Agent did not use the latest correction: " + recalled);
         assertFalse(recalled.contains(oldCode),
                 () -> "Agent returned the obsolete project code: " + recalled);
@@ -178,13 +195,13 @@ class ConversationMemoryIT extends E2eTestSupport {
         ReActAgent agent = createMemoryAgent("intervening-turn-agent");
 
         assertText(agent, "Remember that my project code is " + code + ".");
-        String unrelatedReply = assertText(agent, "Reply only with the result of 7 plus 5.");
-        assertTrue(unrelatedReply.contains("12"),
+        String unrelatedReply = assertText(agent, "Reply only PING.");
+        assertEquals("PING", unrelatedReply.trim(),
                 () -> "Intervening turn did not complete as requested: " + unrelatedReply);
 
-        String recalled = assertText(agent, "What is my current project code?");
+        String recalled = assertText(agent, PROJECT_CODE_QUESTION);
 
-        assertTrue(recalled.contains(code),
+        assertEquals("CODE=" + code, recalled.trim(),
                 () -> "Agent lost the code after an unrelated turn: " + recalled);
         assertFalse(recalled.contains("UNKNOWN"),
                 () -> "Agent forgot the code after an unrelated turn: " + recalled);
@@ -203,6 +220,11 @@ class ConversationMemoryIT extends E2eTestSupport {
                 .name(name)
                 .sysPrompt(prompt)
                 .model(MODEL_ID)
+                .generateOptions(GenerateOptions.builder()
+                        .temperature(0.0)
+                        .maxTokens(256)
+                        .additionalBodyParam("think", false)
+                        .build())
                 .build();
     }
 
@@ -214,15 +236,6 @@ class ConversationMemoryIT extends E2eTestSupport {
     private String assertTextWithin(ReActAgent agent, String input) {
         Msg result = agent.call(List.of(new UserMessage(input))).block(CALL_TIMEOUT);
         return assertText(result);
-    }
-
-    private String recallProjectCode(ReActAgent agent, String code) {
-        String recalled = assertText(agent, "What is my current project code?");
-        if (recalled.contains(code)) {
-            return recalled;
-        }
-        return assertText(agent, "Restate the saved project code exactly as CODE=" + code
-                + ". Do not use a placeholder such as <current code>.");
     }
 
     private String assertText(ReActAgent agent, RuntimeContext context, String input) {
@@ -240,17 +253,6 @@ class ConversationMemoryIT extends E2eTestSupport {
 
     private String uniqueCode(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-    }
-
-    private String normalizeCodeProtocolReply(String reply) {
-        String trimmed = reply.trim();
-        int separator = trimmed.indexOf('=');
-        if (separator >= 0 && trimmed.length() > separator + 3
-                && trimmed.charAt(separator + 1) == '<' && trimmed.endsWith(">")) {
-            return trimmed.substring(0, separator + 1)
-                    + trimmed.substring(separator + 2, trimmed.length() - 1);
-        }
-        return trimmed;
     }
 
     private <T> List<T> runConcurrently(List<? extends Callable<T>> calls, Duration timeout)
