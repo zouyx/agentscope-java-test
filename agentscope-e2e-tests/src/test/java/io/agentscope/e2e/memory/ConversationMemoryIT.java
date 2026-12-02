@@ -27,21 +27,27 @@ class ConversationMemoryIT extends E2eTestSupport {
     private static final String MEMORY_PROMPT = """
             You are testing conversation memory. Follow these rules exactly:
             - Remember project codes supplied by the user during this conversation.
-            - When asked for the current project code, reply only with CODE= followed immediately
-              by the exact project code the user supplied. Do not write angle brackets,
-              placeholders, or any extra text.
+            - Use only project codes explicitly supplied in user messages in this conversation.
+              Never invent, guess, or use an example or default project code.
             - If no project code was supplied in this conversation, reply only UNKNOWN.
+              A question asking for a project code does not supply one.
+            - Otherwise, when asked for the current project code, reply only with CODE= followed
+              immediately by the exact project code the user supplied. Do not write angle brackets,
+              placeholders, or any extra text.
             - A newer project code replaces an older project code.
             """;
     private static final String CONCURRENT_MEMORY_PROMPT = """
             You are testing concurrent conversation memory. Follow these rules exactly:
             - Remember project codes supplied by the user during this conversation.
+            - Use only project codes explicitly supplied in user messages in this conversation.
+              Never invent, guess, or use an example or default project code.
+            - If no project code was supplied in this conversation, reply only UNKNOWN.
+              A question asking for a project code does not supply one.
             - When supplied a project code, reply only with SAVED= followed immediately by that
               exact code. Do not add any extra text.
-            - When asked for the current project code, reply only with CODE= followed immediately
-              by the exact project code the user supplied. Do not write angle brackets,
+            - Otherwise, when asked for the current project code, reply only with CODE= followed
+              immediately by the exact project code the user supplied. Do not write angle brackets,
               placeholders, or any extra text.
-            - If no project code was supplied in this conversation, reply only UNKNOWN.
             """;
 
     @Test
