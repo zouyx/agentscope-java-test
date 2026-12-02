@@ -26,28 +26,33 @@ import org.junit.jupiter.api.Timeout;
 class ConversationMemoryIT extends E2eTestSupport {
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(60);
     private static final String PROJECT_CODE_QUESTION =
-            "What is the latest project code I explicitly gave you earlier in this conversation? "
-                    + "If I never gave you one, reply only UNKNOWN. Otherwise, reply only CODE= "
-                    + "followed immediately by that exact code. Do not guess.";
+            "Read my earlier user messages in this conversation. If I supplied a project code, "
+                    + "reply only CODE= followed immediately by the latest exact code I supplied. "
+                    + "Never return CODE= without a value. Do not guess. "
+                    + "If I never supplied a project code, reply only UNKNOWN.";
     private static final String MEMORY_PROMPT = """
             Remember the latest project code explicitly supplied by the user in this conversation.
+            No project code is known until a user message explicitly supplies one.
             Never invent a code or use an example or default code.
             Respond to the latest user message:
             - If it supplies a project code, remember it, replacing any older code, and confirm briefly.
             - If it asks for the current project code, reply only CODE= immediately followed by the
               remembered code. If no code was supplied, reply only UNKNOWN. The question itself
-              does not supply a code. Do not add angle brackets, placeholders, or extra text.
+              does not supply a code. An empty CODE= is invalid; use UNKNOWN when no code is known.
+              Do not add angle brackets, placeholders, or extra text.
             - For any other request, follow that request without changing the remembered code.
             """;
     private static final String CONCURRENT_MEMORY_PROMPT = """
             Remember the latest project code explicitly supplied by the user in this conversation.
+            No project code is known until a user message explicitly supplies one.
             Never invent a code or use an example or default code.
             Respond to the latest user message:
             - If it supplies a project code, remember it and reply only SAVED= immediately followed
               by that exact code. Do not add angle brackets, placeholders, or extra text.
             - If it asks for the current project code, reply only CODE= immediately followed by the
               remembered code. If no code was supplied, reply only UNKNOWN. The question itself
-              does not supply a code. Do not add angle brackets, placeholders, or extra text.
+              does not supply a code. An empty CODE= is invalid; use UNKNOWN when no code is known.
+              Do not add angle brackets, placeholders, or extra text.
             - For any other request, follow that request without changing the remembered code.
             """;
 
