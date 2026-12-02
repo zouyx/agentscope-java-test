@@ -13,6 +13,7 @@ import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
+import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.e2e.support.E2eTestSupport;
 import io.agentscope.extensions.model.ollama.OllamaChatModel;
 import java.io.IOException;
@@ -83,7 +84,16 @@ class StreamingIT extends E2eTestSupport {
     @Test
     @Timeout(60)
     void shouldEmitContentBeforeOverallCompletion() {
-        ReActAgent agent = createAgent("Reply with the requested marker 20 times, separated by spaces.");
+        ReActAgent agent = ReActAgent.builder()
+                .name("incremental-stream-agent")
+                .sysPrompt("Reply with the requested marker 20 times, separated by spaces.")
+                .model(MODEL_ID)
+                .generateOptions(GenerateOptions.builder()
+                        .temperature(0.0)
+                        .maxTokens(256)
+                        .additionalBodyParam("think", false)
+                        .build())
+                .build();
         String marker = "INCREMENTAL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         AtomicLong firstIncrementalEventAt = new AtomicLong(-1);
         AtomicLong completionAt = new AtomicLong(-1);

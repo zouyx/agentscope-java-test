@@ -9,6 +9,7 @@ import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
+import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.e2e.support.E2eTestSupport;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -25,29 +26,25 @@ import org.junit.jupiter.api.Timeout;
 class ConversationMemoryIT extends E2eTestSupport {
     private static final Duration CALL_TIMEOUT = Duration.ofSeconds(60);
     private static final String MEMORY_PROMPT = """
-            You are testing conversation memory. Follow these rules exactly:
-            - Remember project codes supplied by the user during this conversation.
-            - Use only project codes explicitly supplied in user messages in this conversation.
-              Never invent, guess, or use an example or default project code.
-            - If no project code was supplied in this conversation, reply only UNKNOWN.
-              A question asking for a project code does not supply one.
-            - Otherwise, when asked for the current project code, reply only with CODE= followed
-              immediately by the exact project code the user supplied. Do not write angle brackets,
-              placeholders, or any extra text.
-            - A newer project code replaces an older project code.
+            Remember the latest project code explicitly supplied by the user in this conversation.
+            Never invent a code or use an example or default code.
+            Respond to the latest user message:
+            - If it supplies a project code, remember it, replacing any older code, and confirm briefly.
+            - If it asks for the current project code, reply only CODE= immediately followed by the
+              remembered code. If no code was supplied, reply only UNKNOWN. The question itself
+              does not supply a code. Do not add angle brackets, placeholders, or extra text.
+            - For any other request, follow that request without changing the remembered code.
             """;
     private static final String CONCURRENT_MEMORY_PROMPT = """
-            You are testing concurrent conversation memory. Follow these rules exactly:
-            - Remember project codes supplied by the user during this conversation.
-            - Use only project codes explicitly supplied in user messages in this conversation.
-              Never invent, guess, or use an example or default project code.
-            - If no project code was supplied in this conversation, reply only UNKNOWN.
-              A question asking for a project code does not supply one.
-            - When supplied a project code, reply only with SAVED= followed immediately by that
-              exact code. Do not add any extra text.
-            - Otherwise, when asked for the current project code, reply only with CODE= followed
-              immediately by the exact project code the user supplied. Do not write angle brackets,
-              placeholders, or any extra text.
+            Remember the latest project code explicitly supplied by the user in this conversation.
+            Never invent a code or use an example or default code.
+            Respond to the latest user message:
+            - If it supplies a project code, remember it and reply only SAVED= immediately followed
+              by that exact code. Do not add angle brackets, placeholders, or extra text.
+            - If it asks for the current project code, reply only CODE= immediately followed by the
+              remembered code. If no code was supplied, reply only UNKNOWN. The question itself
+              does not supply a code. Do not add angle brackets, placeholders, or extra text.
+            - For any other request, follow that request without changing the remembered code.
             """;
 
     @Test
@@ -214,6 +211,11 @@ class ConversationMemoryIT extends E2eTestSupport {
                 .name(name)
                 .sysPrompt(prompt)
                 .model(MODEL_ID)
+                .generateOptions(GenerateOptions.builder()
+                        .temperature(0.0)
+                        .maxTokens(256)
+                        .additionalBodyParam("think", false)
+                        .build())
                 .build();
     }
 
